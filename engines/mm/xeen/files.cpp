@@ -22,6 +22,8 @@
 #include "common/scummsys.h"
 #include "common/archive.h"
 #include "common/compression/unzip.h"
+#include "common/config-manager.h"
+#include "common/fs.h"
 #include "common/engine_data.h"
 #include "common/memstream.h"
 #include "common/substream.h"
@@ -32,6 +34,67 @@
 
 namespace MM {
 namespace Xeen {
+
+/**
+ * The GOG release keeps the audio tracks of the CD version (the speech) as
+ * MUSIC/xeenNN.ogg next to the CD images. The audio CD manager looks for
+ * trackNN.*, so this archive offers those names for the files in that folder.
+ */
+class XeenTrackArchive : public Common::Archive {
+private:
+	Common::FSDirectory _dir;
+
+	Common::Path mapName(const Common::Path &path) const {
+		Common::String name = path.baseName();
+		name.toLowercase();
+		if (!name.hasPrefix("track"))
+			return Common::Path();
+		const char *p = name.c_str() + 5;
+		if (*p == '_')
+			++p;
+		int num = 0, digits = 0;
+		while (Common::isDigit(*p)) {
+			num = num * 10 + (*p++ - '0');
+			++digits;
+		}
+		if (!digits || digits > 2 || *p != '.')
+			return Common::Path();
+		return Common::Path(Common::String::format("xeen%02d%s", num, p));
+	}
+
+public:
+	XeenTrackArchive(const Common::FSNode &node) : _dir(node) {}
+
+	bool hasFile(const Common::Path &path) const override {
+		Common::Path name = mapName(path);
+		return !name.empty() && _dir.hasFile(name);
+	}
+	int listMembers(Common::ArchiveMemberList &list) const override {
+		Common::ArchiveMemberList files;
+		_dir.listMembers(files);
+		int count = 0;
+		for (const Common::ArchiveMemberPtr &m : files) {
+			Common::String name = m->getFileName();
+			name.toLowercase();
+			if (name.size() > 7 && name.hasPrefix("xeen") && Common::isDigit(name[4]) &&
+					Common::isDigit(name[5]) && name[6] == '.') {
+				Common::String track = "track" + Common::String(name.c_str() + 4);
+				list.push_back(Common::ArchiveMemberPtr(new Common::GenericArchiveMember(Common::Path(track), *this)));
+				++count;
+			}
+		}
+		return count;
+	}
+	const Common::ArchiveMemberPtr getMember(const Common::Path &path) const override {
+		if (!hasFile(path))
+			return Common::ArchiveMemberPtr();
+		return Common::ArchiveMemberPtr(new Common::GenericArchiveMember(path, *this));
+	}
+	Common::SeekableReadStream *createReadStreamForMember(const Common::Path &path) const override {
+		Common::Path name = mapName(path);
+		return name.empty() ? nullptr : _dir.createReadStreamForMember(name);
+	}
+};
 
 FileManager::FileManager(XeenEngine *vm) {
 	_ccNum = vm->getGameID() == GType_DarkSide;
@@ -45,6 +108,7 @@ FileManager::~FileManager() {
 	SearchMan.remove("intro");
 	SearchMan.remove("data");
 	SearchMan.remove("xeen_ja");
+	SearchMan.remove("xeen_tracks");
 	_jaArchive = nullptr;
 	delete _xeenCc;
 	delete _darkCc;
@@ -76,6 +140,20 @@ bool FileManager::setup() {
 			return false;
 		}
 		SearchMan.add("xeen_ja", _jaArchive, 50, true);
+
+		// The CD version from GOG: the CC files are taken out of the CD
+		// image into a folder inside the game folder, and the speech stays
+		// in the game folder's MUSIC folder as xeenNN.ogg
+		if (g_vm->getIsCD()) {
+			Common::FSNode gameDir(ConfMan.getPath("path"));
+			const Common::FSNode dirs[] = { gameDir.getChild("MUSIC"), gameDir.getParent().getChild("MUSIC") };
+			for (const Common::FSNode &node : dirs) {
+				if (node.exists() && node.isDirectory()) {
+					SearchMan.add("xeen_tracks", new XeenTrackArchive(node), 0, true);
+					break;
+				}
+			}
+		}
 	}
 
 	_currentArchive = g_vm->getGameID() == GType_DarkSide || g_vm->getGameID() == GType_Swords ?
@@ -108,19 +186,28 @@ Common::Path FileManager::getJaPath(const Common::Path &filename, bool intro) co
 
 	const char *prefix;
 	if (intro)
-		prefix = "intro/";
+		prefix = "intro";
 	else if (_currentArchive && _currentArchive == _xeenCc)
-		prefix = "xeen/";
+		prefix = "xeen";
 	else if (_currentArchive && _currentArchive == _darkCc)
-		prefix = "dark/";
+		prefix = "dark";
 	else
-		prefix = "intro/";
+		prefix = "intro";
 
 	// The replacements are stored by resource id, like in the CC files
 	uint16 id = BaseCCArchive::convertNameToId(filename);
 	if (id == 0xffff)
 		return Common::Path();
-	Common::Path jaPath(Common::String::format("%s%04x", prefix, id));
+
+	// The CD (talkie) version rewords some of the text to match the speech.
+	// Those files have their own translation (xeencd/, darkcd/, introcd/)
+	if (g_vm->getIsCD()) {
+		Common::Path cdPath(Common::String::format("%scd/%04x", prefix, id));
+		if (_jaArchive->hasFile(cdPath))
+			return cdPath;
+	}
+
+	Common::Path jaPath(Common::String::format("%s/%04x", prefix, id));
 	return _jaArchive->hasFile(jaPath) ? jaPath : Common::Path();
 }
 

@@ -110,6 +110,23 @@ static const MightAndMagicGameDescription GAME_DESCRIPTIONS[] = {
 	},
 
 	{
+		// World of Xeen (2 CD talkie version), unofficial Japanese translation
+		{
+			"worldofxeen",
+			"Unofficial Japanese CD",
+			AD_ENTRY3s("xeen.cc", "964078c53f649937ce9a1a3596ce3d9f", 13438429,
+					   "dark.cc", "7f755ce39ea614fa6adb016f8bfc6e43", 11288403,
+					   "xeen_ja.dat", nullptr, AD_NO_SIZE),
+			Common::JA_JPN,
+			Common::kPlatformDOS,
+			ADGF_CD,
+			GUIO_XEEN
+		},
+		GType_WorldOfXeen,
+		0
+	},
+
+	{
 		// World of Xeen (Monster Spawn Mod v1.0), Bugreport #12714
 		{
 			"worldofxeen",
