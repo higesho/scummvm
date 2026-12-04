@@ -81,9 +81,14 @@ private:
 	void playInstrument(byte channelNum, const byte *data, bool isFx);
 
 	/**
-	 * Calculates the scaling/volume level to output based on sfx or music master volume
+	 * Scales a level (0-127) by the sfx or music master volume
 	 */
 	byte calculateLevel(byte level, bool isFx);
+
+	/**
+	 * Sets the main volume of all the channels from the master volumes
+	 */
+	void setMainVolume();
 
 	/**
 	 * Maps note using hardcoded notes table

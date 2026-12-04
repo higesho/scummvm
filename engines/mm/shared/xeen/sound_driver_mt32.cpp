@@ -33,7 +33,10 @@ const uint8 SoundDriverMT32::MIDI_NOTE_MAP[24] = {
 	0x00, 0x0B, 0x0D, 0x0F, 0x10, 0x12, 0x14, 0x16
 };
 
-#define MT32_ADJUST_VOLUME
+// The original driver's main volume (controller 7) for the music channels
+// and for the sound effects channel
+#define MT32_MUSIC_MAIN_VOLUME 0x4F
+#define MT32_FX_MAIN_VOLUME 0x7F
 
 /*------------------------------------------------------------------------*/
 static void timerCallback(void *param) {
@@ -49,7 +52,7 @@ static void timerCallback(void *param) {
 }
 
 SoundDriverMT32::SoundDriverMT32() : _field180(0), _field181(0), _field182(0),
-_musicVolume(0), _sfxVolume(0), _timerCount(0), _midiDriver(nullptr) {
+_musicVolume(255), _sfxVolume(255), _timerCount(0), _midiDriver(nullptr) {
 	Common::fill(&_musInstrumentPtrs[0], &_musInstrumentPtrs[16], (const byte *)nullptr);
 	Common::fill(&_fxInstrumentPtrs[0], &_fxInstrumentPtrs[16], (const byte *)nullptr);
 	Common::fill(&_last_notes[0], &_last_notes[16], 0xFF);
@@ -83,8 +86,7 @@ void SoundDriverMT32::initialize() {
 	_midiDriver->sendMT32Reset();
 
 	// set volume
-	for (int idx = 0; idx < CHANNEL_COUNT; idx++)
-	 	write(0xB1 + idx, 0x07, idx == 8 ? 0x7F : 0x4F);
+	setMainVolume();
 
 	resetFrequencies();
 
@@ -122,6 +124,7 @@ int SoundDriverMT32::songCommand(uint commandId, byte musicVolume, byte sfxVolum
 	} else if (commandId == SET_VOLUME) {
 		_musicVolume = musicVolume;
 		_sfxVolume = sfxVolume;
+		setMainVolume();
 	} else if (commandId == GET_STATUS) {
 		return _field180;
 	}
@@ -153,22 +156,42 @@ byte SoundDriverMT32::noteMap(byte note) {
 	return result;
 }
 
-void SoundDriverMT32::pausePostProcess() {
-	if (_field180 && ((_field181 += _field180) < 0)) {
-		if (--_field182 < 0) {
-			_streams[stMUSIC]._playing = false;
-			_field180 = 0;
-			resetFrequencies();
-		} else {
-			for (int channelNum = 8; channelNum >= 0; --channelNum) {
-				if (channelNum == 7)
-					return;
+void SoundDriverMT32::setMainVolume() {
+	// Like the original, the music channels and the sound effects channel (7)
+	// have their own main volume; the master volumes scale them
+	for (int idx = 0; idx < CHANNEL_COUNT; idx++)
+		write(0xB1 + idx, 0x07, idx == 7 ? calculateLevel(MT32_FX_MAIN_VOLUME, true) :
+			calculateLevel(MT32_MUSIC_MAIN_VOLUME, false));
+}
 
-				if (_channels[channelNum]._volume >= 40) {
-					_channels[channelNum]._volume--;
-					// set volume expression
-					write(0xB1 + channelNum, 0x0B, _channels[channelNum]._volume);
+void SoundDriverMT32::pausePostProcess() {
+	if (_field180) {
+		// The original adds the fade speed to a byte counter and fades
+		// one step each time it overflows
+		_field181 += _field180;
+		if (_field181 >= 0x100) {
+			_field181 &= 0xFF;
+
+			bool faded = false;
+			if (--_field182 >= 0) {
+				for (int channelNum = 8; channelNum >= 0; --channelNum) {
+					if (channelNum == 7)
+						continue;	// sound effects channel
+
+					if (_channels[channelNum]._volume >= 40) {
+						_channels[channelNum]._volume--;
+						// set volume expression
+						write(0xB1 + channelNum, 0x0B, _channels[channelNum]._volume);
+						faded = true;
+					}
 				}
+			}
+
+			if (!faded) {
+				// Fade finished
+				_streams[stMUSIC]._playing = false;
+				_field180 = 0;
+				resetFrequencies();
 			}
 		}
 	}
@@ -262,13 +285,9 @@ bool SoundDriverMT32::musStartNote(const byte *&srcP, byte param) {
 			write(0x81 + param, note & 0x7F, 0x7F);
 	}
 
-#if defined(MT32_ADJUST_VOLUME)
-	byte level = calculateLevel(fade, false);
-	if (level > 0)
-		write(0x91 + param, note & 0x7F, level);
-#else
-	write(0x91 + param, note & 0x7F, fade);
-#endif
+	// The velocity comes from the song as it is; the master volume is
+	// applied with the main volume (see setMainVolume)
+	write(0x91 + param, note & 0x7F, fade & 0x7F);
 	_last_notes[param] = note & 0x7F;
 
 	return false;
@@ -282,12 +301,7 @@ bool SoundDriverMT32::musSetVolume(const byte *&srcP, byte param) {
 
 	if (status == 0 && !_field180) {
 		_channels[param]._volume = volume;
-#if defined(MT32_ADJUST_VOLUME)
-		byte level = calculateLevel(volume, true);
-		write(0xB1 + param, 0x0B, level);
-#else
-		write(0xB1 + param, 0x0B, volume);
-#endif
+		write(0xB1 + param, 0x0B, volume & 0x7F);
 	}
 
 	return false;
@@ -327,12 +341,7 @@ bool SoundDriverMT32::fxSetVolume(const byte *&srcP, byte param) {
 
 	if (!_field180) {
 		_channels[param]._volume = volume;
-#if defined(MT32_ADJUST_VOLUME)
-		byte level = calculateLevel(volume, true);
-		write(0xB1 + param, 0x0B, level);
-#else
-		write(0xB1 + param, 0x0B, volume);
-#endif
+		write(0xB1 + param, 0x0B, volume & 0x7F);
 	}
 
 	return false;
@@ -397,15 +406,7 @@ bool SoundDriverMT32::fxStartNote(const byte *&srcP, byte param) {
 	if (param != 8)
 		note = noteMap(note);
 
-#if defined(MT32_ADJUST_VOLUME)
-	byte level = calculateLevel(fade, true);
-	if (level > 0)
-		write(0x91 + param, note & 0x7F, level);
-	else
-		write(0x81 + param, note & 0x7F, 0x7f);
-#else
-		write(0x91 + param, note & 0x7F, fade);
-#endif
+	write(0x91 + param, note & 0x7F, fade & 0x7F);
 	_last_notes[param] = note & 0x7F;
 	
 	return false;
@@ -428,10 +429,8 @@ bool SoundDriverMT32::fxPlayInstrument(const byte *&srcP, byte param) {
 
 byte SoundDriverMT32::calculateLevel(byte level, bool isFx) {
 	uint volume = isFx ? _sfxVolume : _musicVolume;
-	float scaling = 127.0f / 255.0f;
-	uint totalLevel = volume * scaling;
 
-	return totalLevel;
+	return (level & 0x7F) * CLIP(volume, 0u, 255u) / 255;
 }
 
 bool SoundDriverMT32::cmdFreezeFrequency(const byte *&srcP, byte param) {
