@@ -27,6 +27,7 @@
 #include "mm/xeen/xeen.h"
 #include "mm/xeen/files.h"
 #include "mm/xeen/resources.h"
+#include "mm/xeen/waw_bridge.h"
 
 namespace MM {
 namespace Xeen {
@@ -92,6 +93,7 @@ XeenEngine::~XeenEngine() {
 	delete _windows;
 	delete _resources;
 	delete _files;
+	WawBridge::shutdown();
 	g_vm = nullptr;
 }
 
@@ -172,6 +174,9 @@ bool XeenEngine::initialize() {
 
 	// Load settings
 	loadSettings();
+
+	// Where Are We? support, if the executable is named like DOSBox
+	WawBridge::init();
 
 	return true;
 }

@@ -27,6 +27,7 @@
 #include "mm/xeen/xeen.h"
 #include "mm/xeen/events.h"
 #include "mm/xeen/screen.h"
+#include "mm/xeen/waw_bridge.h"
 
 namespace MM {
 namespace Xeen {
@@ -74,6 +75,9 @@ bool EventsManager::isCursorVisible() {
 
 void EventsManager::pollEvents() {
 	uint32 timer = g_system->getMillis();
+
+	// Where Are We? support: copy the game state for the tool
+	WawBridge::update();
 
 	if (timer >= (_priorScreenRefreshTime + SCREEN_UPDATE_TIME)) {
 		// Refresh the screen at a higher frame rate than the game's own frame rate

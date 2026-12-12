@@ -103,6 +103,10 @@ class MonsterData : public Common::Array<MonsterStruct> {
 private:
 	void synchronize(Common::SeekableReadStream &s);
 public:
+	// The file and CC the data was loaded from (for Where Are We?)
+	Common::Path _sourceName;
+	int _sourceCc = 0;
+public:
 	MonsterData();
 
 	void load(const Common::Path &name);
@@ -454,6 +458,11 @@ private:
 	 * maps in the eight cardinal directions
 	 */
 	void findMap(int mapId = -1);
+public:
+	/**
+	 * Returns one of the 9 loaded mazes (for Where Are We?)
+	 */
+	MazeData &mazeDataAt(int idx) { return _mazeData[idx]; }
 public:
 	Common::String _mazeName;
 	bool _isOutdoors;

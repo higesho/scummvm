@@ -329,6 +329,7 @@ MODULE_OBJS += \
 	xeen/cutscenes.o \
 	xeen/debugger.o \
 	xeen/events.o \
+	xeen/waw_bridge.o \
 	xeen/files.o \
 	xeen/font.o \
 	xeen/interface.o \

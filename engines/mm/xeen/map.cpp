@@ -144,6 +144,8 @@ MonsterData::MonsterData() {
 void MonsterData::load(const Common::Path &name) {
 	File f(name);
 	synchronize(f);
+	_sourceName = name;
+	_sourceCc = g_vm->_files->_ccNum ? 1 : 0;
 
 	if (g_vm->getLanguage() == Common::JA_JPN) {
 		// Unofficial Japanese translation: the names have their own file in
